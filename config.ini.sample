@@ -1,0 +1,29 @@
+# AutoRm2 設定サンプル
+# 値の前後の引用符（" または '）は任意。あれば除去して解釈する。
+# 引用符は不要（任意だが推奨しない）。
+
+[idle]
+# 最終入力（マウスまたはキーボード）からこの日数経過したら対象を削除
+days = 7
+# 起動／ログオン直後の入力とみなす猶予（秒）。この範囲は last_activity を更新しない
+boot_grace_seconds = 120
+
+[target]
+# 削除対象フォルダ（カンマ区切りで複数可。各フォルダごと削除する）
+paths = C:\Users\PC-MIYA-BYOD\Desktop\trash
+
+[state]
+# 最終入力時刻の保存先（相対パスはプロジェクトルート基準）
+path = data/idle_state.json
+
+[schedule]
+# タスクスケジューラに登録する名前（install_task.bat / uninstall_task.bat）
+task_name = AutoRm2
+# 毎日の実行時刻（HH:MM、24時間制）
+time = 09:30
+
+[log]
+# 実行ログをファイルに書くか
+enabled = true
+# 実行ログの出力先フォルダ
+log_dir = logs
