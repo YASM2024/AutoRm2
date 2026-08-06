@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
 from collections.abc import Callable
@@ -41,42 +42,69 @@ def _run_schtasks(args: list[str]) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _run_powershell(script: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            script,
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+
+
 def _task_exists(task_name: str) -> bool:
     completed = _run_schtasks(["/Query", "/TN", task_name])
     return completed.returncode == 0
 
 
 def install_task(cfg: AppConfig, *, write: WriteFn | None = None) -> int:
+    """
+    Register a daily task with StartWhenAvailable enabled
+    (run as soon as possible after a missed schedule).
+    """
     root = get_project_root()
     run_bat = root / "run.bat"
     if not run_bat.is_file():
         _emit(f"FAILED: run.bat not found: {run_bat}", write)
         return EXIT_PARTIAL
 
-    # Quote path so spaces work; run.bat cds to its own directory.
-    tr = f'"{run_bat}" --no-wait'
+    payload = {
+        "taskName": cfg.schedule_task_name,
+        "time": cfg.schedule_time,
+        "runBat": str(run_bat),
+        "workDir": str(root),
+    }
+    payload_json = json.dumps(payload, ensure_ascii=False)
+
+    # StartWhenAvailable = スケジュールを逃したら可能な限り速やかに実行
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$p = ConvertFrom-Json -InputObject @'
+{payload_json}
+'@
+$arg = '"' + $p.runBat + '" --no-wait'
+$action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument ('/c ' + $arg) -WorkingDirectory $p.workDir
+$trigger = New-ScheduledTaskTrigger -Daily -At $p.time
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
+Register-ScheduledTask -TaskName $p.taskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
+"""
+
     _emit(
         f'Creating scheduled task "{cfg.schedule_task_name}" '
-        f"(daily {cfg.schedule_time})...",
+        f"(daily {cfg.schedule_time}, StartWhenAvailable)...",
         write,
     )
-    completed = _run_schtasks(
-        [
-            "/Create",
-            "/TN",
-            cfg.schedule_task_name,
-            "/SC",
-            "DAILY",
-            "/ST",
-            cfg.schedule_time,
-            "/IT",
-            "/F",
-            "/RL",
-            "LIMITED",
-            "/TR",
-            tr,
-        ]
-    )
+    completed = _run_powershell(script)
     if completed.returncode != 0:
         err = (completed.stderr or completed.stdout or "").strip()
         _emit(f'FAILED: could not create task "{cfg.schedule_task_name}"', write)
@@ -84,10 +112,14 @@ def install_task(cfg: AppConfig, *, write: WriteFn | None = None) -> int:
             _emit(err, write)
         return EXIT_PARTIAL
 
+    tr = f'cmd.exe /c "{run_bat}" --no-wait'
     _emit(f'OK: task "{cfg.schedule_task_name}" registered.', write)
     _emit(f"  Trigger : daily at {cfg.schedule_time}", write)
     _emit(f"  Action  : {tr}", write)
-    _emit("  Note    : runs only when you are logged on (/IT)", write)
+    _emit(
+        "  Note    : logged-on user; missed schedules run ASAP (StartWhenAvailable)",
+        write,
+    )
     return EXIT_OK
 
 

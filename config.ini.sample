@@ -20,6 +20,7 @@ path = data/idle_state.json
 # タスクスケジューラに登録する名前（install_task.bat / uninstall_task.bat）
 task_name = AutoRm2
 # 毎日の実行時刻（HH:MM、24時間制）
+# install 時に「逃した予定を可能な限り速やかに実行」(StartWhenAvailable) も有効化する
 time = 09:30
 
 [log]
